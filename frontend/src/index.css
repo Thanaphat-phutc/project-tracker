@@ -1,0 +1,85 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap");
+@import "tailwindcss";
+
+@theme {
+  /* Design System – Paper & Ink */
+  --color-paper: #F5F7F6;
+  --color-paper-line: #E2E8E4;
+
+  --color-ink-900: #142029;
+  --color-ink-700: #1C2B39;
+  --color-ink-500: #4A5D6B;
+  --color-ink-300: #8B9AA3;
+  --color-ink-100: #DBE2E2;
+
+  --color-accent-500: #2B5F73;
+  --color-accent-600: #234C5E;
+  --color-accent-700: #1C3B4A;
+
+  /* Stamp colors – ONLY for status badges */
+  --color-stamp-green: #2F7D4F;
+  --color-stamp-amber: #B5811C;
+  --color-stamp-red: #B5433A;
+
+  /* Keep legacy jira tokens so IssueDetailPanel doesn't break while we migrate */
+  --color-jira-nav: #0747A6;
+  --color-jira-nav-hover: #0052CC;
+  --color-jira-blue: #2B5F73;
+  --color-jira-blue-light: #E0F0F5;
+  --color-jira-bg: #F5F7F6;
+  --color-jira-column: #EDF0EF;
+  --color-jira-border: #E2E8E4;
+  --color-jira-text: #1C2B39;
+  --color-jira-text-sub: #4A5D6B;
+  --color-jira-text-muted: #8B9AA3;
+
+  --color-jira-green: #2F7D4F;
+  --color-jira-green-bg: #E4F5EC;
+  --color-jira-yellow: #B5811C;
+  --color-jira-yellow-bg: #FDF5E0;
+  --color-jira-red: #B5433A;
+  --color-jira-red-bg: #FCECEA;
+  --color-jira-purple: #5243AA;
+  --color-jira-purple-bg: #EAE6FF;
+
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-paper);
+  color: var(--color-ink-700);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Paper grid background texture */
+.bg-paper-grid {
+  background-color: var(--color-paper);
+  background-image:
+    linear-gradient(to right, var(--color-paper-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-paper-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Lozenge badge – keep compatible with old jira-lozenge usage */
+.jira-lozenge {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide;
+}
+
+/* Slide-in panel animation */
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.animate-slide-in-right {
+  animation: slide-in-right 0.2s ease-out;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-fade-in {
+  animation: fade-in 0.15s ease-out;
+}
