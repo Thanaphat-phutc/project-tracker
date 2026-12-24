@@ -44,6 +44,8 @@ export default function ProjectPage() {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showNewTask, setShowNewTask] = useState(false);
   const [memberEmail, setMemberEmail] = useState("");
+  const [addingMember, setAddingMember] = useState(false);
+  const [memberFeedback, setMemberFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [newTask, setNewTask] = useState({
     title: "",
     description: "",
@@ -359,17 +361,20 @@ export default function ProjectPage() {
 
   const handlePhaseUpdate = async (phaseId: string, status: PhaseStatus) => {
     try {
-      const { error } = await supabase
+      const { data: updated, error } = await supabase
         .from("project_phases")
         .update({
           status,
           completed_at: status === "COMPLETED" ? new Date().toISOString() : null
         })
-        .eq("id", phaseId);
-      if (error) throw error;
+        .eq("id", phaseId)
+        .select("id")
+        .single();
+      if (error || !updated) throw error || new Error("ไม่มีสิทธิ์แก้ไขสถานะ Timeline");
       fetchProject();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      alert(`เปลี่ยนสถานะ Timeline ไม่สำเร็จ: ${err?.message || "ไม่ทราบสาเหตุ"}`);
     }
   };
 
@@ -462,8 +467,8 @@ export default function ProjectPage() {
 
   const renamePhase = async (phaseId: string, title: string) => {
     try {
-      const { error } = await supabase.from("project_phases").update({ title }).eq("id", phaseId);
-      if (error) throw error;
+      const { data: updated, error } = await supabase.from("project_phases").update({ title }).eq("id", phaseId).select("id").single();
+      if (error || !updated) throw error || new Error("ไม่มีสิทธิ์แก้ไขรายการ Timeline");
       fetchProject();
     } catch (err: any) {
       console.error("Error renaming timeline item:", err);
@@ -474,8 +479,8 @@ export default function ProjectPage() {
   const deletePhase = async (phaseId: string) => {
     if (!confirm("ต้องการลบรายการนี้ออกจาก Timeline ใช่ไหม?")) return;
     try {
-      const { error } = await supabase.from("project_phases").delete().eq("id", phaseId);
-      if (error) throw error;
+      const { data: deleted, error } = await supabase.from("project_phases").delete().eq("id", phaseId).select("id").single();
+      if (error || !deleted) throw error || new Error("ไม่มีสิทธิ์ลบรายการ Timeline");
       fetchProject();
     } catch (err: any) {
       console.error("Error deleting timeline item:", err);
@@ -485,31 +490,34 @@ export default function ProjectPage() {
 
   const addMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!id || !memberEmail) return;
+    const email = memberEmail.trim();
+    if (!id || !email) return;
+    setAddingMember(true);
+    setMemberFeedback(null);
     try {
-      const { data: userProfile, error: userError } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("email", memberEmail)
-        .single();
-      
-      if (userError || !userProfile) {
-        alert("ไม่พบผู้ใช้ในระบบ");
+      const { data: addedRows, error } = await supabase.rpc("add_project_member_by_email", {
+        target_project_id: id,
+        member_email: email,
+      });
+
+      if (error) {
+        setMemberFeedback({ type: "error", text: error.message || "ไม่สามารถเพิ่มสมาชิกได้" });
         return;
       }
 
-      const { error } = await supabase
-        .from("project_members")
-        .upsert({
-          project_id: id,
-          user_id: userProfile.id
-        });
-      if (error) throw error;
-
+      const added = Array.isArray(addedRows) ? addedRows[0] : addedRows;
       setMemberEmail("");
-      fetchProject();
-    } catch (err) {
+      setMemberFeedback({
+        type: "success",
+        text: `เพิ่มสมาชิก ${added?.name || email} เรียบร้อยแล้ว`,
+      });
+      await logActivity("member", `เพิ่มสมาชิก ${added?.name || email} เข้าโครงงาน`, "project", id);
+      await fetchProject();
+    } catch (err: any) {
       console.error(err);
+      setMemberFeedback({ type: "error", text: err?.message || "เกิดข้อผิดพลาดในการเพิ่มสมาชิก" });
+    } finally {
+      setAddingMember(false);
     }
   };
 
@@ -552,18 +560,20 @@ export default function ProjectPage() {
     }
   };
 
-  const deleteTask = async (taskId: string) => {
-    if (!confirm("ต้องการลบงานนี้ใช่ไหม? ไม่สามารถกู้คืนได้")) return;
+  const deleteTask = async (taskId: string): Promise<boolean> => {
+    if (!confirm("ต้องการลบงานนี้ใช่ไหม? ไม่สามารถกู้คืนได้")) return false;
     try {
       await supabase.from("comments").delete().eq("task_id", taskId);
       await supabase.from("notifications").delete().eq("task_id", taskId);
-      const { error } = await supabase.from("tasks").delete().eq("id", taskId);
-      if (error) throw error;
+      const { data: deleted, error } = await supabase.from("tasks").delete().eq("id", taskId).select("id").single();
+      if (error || !deleted) throw error || new Error("ไม่มีสิทธิ์ลบงานนี้");
       if (selectedTask?.id === taskId) setSelectedTask(null);
       fetchProject();
+      return true;
     } catch (err: any) {
       console.error(err);
       alert(`ลบงานไม่สำเร็จ: ${err?.message || "เกิดข้อผิดพลาด"}`);
+      return false;
     }
   };
 
@@ -626,7 +636,23 @@ export default function ProjectPage() {
     );
   }
 
-  const members = project.members.map((m) => m.user);
+  const memberMap = new Map<string, { id: string; name: string; email?: string; studentId?: string | null }>();
+  if (project.creator?.id) {
+    memberMap.set(project.creator.id, {
+      id: project.creator.id,
+      name: project.creator.name,
+      email: project.creator.email,
+    });
+  }
+  for (const m of project.members) {
+    if (m.user?.id) {
+      memberMap.set(m.user.id, m.user);
+    }
+  }
+  const members = Array.from(memberMap.values());
+  const activeSelectedTask = selectedTask
+    ? project.tasks.find((t) => t.id === selectedTask.id) ?? selectedTask
+    : null;
   const isAdvisor = user?.role === "ADVISOR";
   const canDeleteProject = user?.role === "ADMIN" || user?.id === project.creator?.id;
   return (
@@ -835,22 +861,55 @@ export default function ProjectPage() {
       {tab === "tasks" && (
         <div className="space-y-4">
           {!isAdvisor && (
-            <form onSubmit={addMember} className="flex gap-2">
-              <input
-                value={memberEmail}
-                onChange={(e) => setMemberEmail(e.target.value)}
-                placeholder="อีเมลสมาชิกที่ต้องการเพิ่ม"
-                className="flex-1 rounded-xl border border-slate-200 px-4 py-2 text-xs focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20"
-              />
-              <button
-                type="submit"
-                className="flex items-center gap-1.5 rounded-xl bg-accent-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-accent-600"
-              >
-                <UserPlus className="h-4 w-4" />
-                เพิ่มสมาชิก
-              </button>
-            </form>
+            <div className="space-y-2">
+              <form onSubmit={addMember} className="flex gap-2">
+                <input
+                  type="email"
+                  required
+                  value={memberEmail}
+                  onChange={(e) => setMemberEmail(e.target.value)}
+                  placeholder="อีเมลสมาชิกที่ต้องการเพิ่ม"
+                  className="flex-1 rounded-xl border border-slate-200 px-4 py-2 text-xs focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20"
+                />
+                <button
+                  type="submit"
+                  disabled={addingMember}
+                  className="flex items-center gap-1.5 rounded-xl bg-accent-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-accent-600 disabled:opacity-50"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  {addingMember ? "กำลังเพิ่ม..." : "เพิ่มสมาชิก"}
+                </button>
+              </form>
+              {memberFeedback && (
+                <p
+                  className={`rounded-xl px-3 py-2 text-xs font-semibold ${
+                    memberFeedback.type === "success"
+                      ? "bg-stamp-green/10 text-stamp-green"
+                      : "bg-stamp-red/10 text-stamp-red"
+                  }`}
+                >
+                  {memberFeedback.text}
+                </p>
+              )}
+            </div>
           )}
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+            <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+              สมาชิกในโครงงาน ({members.length} คน)
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {members.map((member) => (
+                <span
+                  key={member.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700"
+                >
+                  <span className="font-bold text-slate-900">{member.name}</span>
+                  {member.email && <span className="text-slate-400">({member.email})</span>}
+                </span>
+              ))}
+            </div>
+          </div>
 
           <div className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden shadow-xs">
             <table className="w-full text-xs">
@@ -900,9 +959,9 @@ export default function ProjectPage() {
         </div>
       )}
 
-      {selectedTask && (
+      {activeSelectedTask && (
         <IssueDetailPanel
-          task={selectedTask}
+          task={activeSelectedTask}
           projectKey={getProjectKey(project.title)}
           projectId={id!}
           members={members}
